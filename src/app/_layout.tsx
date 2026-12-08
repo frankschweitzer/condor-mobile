@@ -7,7 +7,9 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useState } from 'react'
 
+import { PushRegistration } from '@/components/push-registration'
 import { createQueryClient } from '@/lib/query-client'
+import { SessionProvider, useSession } from '@/lib/session'
 import { fontAssets } from '@/theme/fonts'
 import { colors } from '@/theme'
 
@@ -16,7 +18,26 @@ SplashScreen.preventAutoHideAsync()
 export default function RootLayout() {
   const [queryClient] = useState(createQueryClient)
   const [fontsLoaded, fontError] = useFonts(fontAssets)
-  const ready = fontsLoaded || fontError !== null
+  const fontsReady = fontsLoaded || fontError !== null
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider>
+        <RootStack fontsReady={fontsReady} />
+      </SessionProvider>
+    </QueryClientProvider>
+  )
+}
+
+/**
+ * Signed out: only /sign-in. Signed in: everything else, with / routing by
+ * GET /me. Stack.Protected redirects when the session changes (sign in,
+ * sign out, or an expired session).
+ */
+function RootStack({ fontsReady }: { fontsReady: boolean }) {
+  const { user, initializing, holdingSignIn } = useSession()
+  const ready = fontsReady && !initializing
+  const signedIn = !!user && !holdingSignIn
 
   useEffect(() => {
     if (ready) SplashScreen.hideAsync()
@@ -25,11 +46,22 @@ export default function RootLayout() {
   if (!ready) return null
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <StatusBar style="dark" />
+    <>
+      <StatusBar style={signedIn ? 'dark' : 'light'} />
       <Stack
         screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}
-      />
-    </QueryClientProvider>
+      >
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="member" />
+          <Stack.Screen name="caddie" />
+          <Stack.Screen name="onboarding" />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" />
+        </Stack.Protected>
+      </Stack>
+      {signedIn ? <PushRegistration /> : null}
+    </>
   )
 }

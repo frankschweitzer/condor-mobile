@@ -43,3 +43,5 @@ example
 /android
 
 coverage/
+google-services.json
+GoogleService-Info.plist
