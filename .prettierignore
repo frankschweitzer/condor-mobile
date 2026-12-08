@@ -1,0 +1,8 @@
+node_modules
+.expo
+dist
+coverage
+package-lock.json
+openapi/openapi.json
+src/api/schema.d.ts
+assets/expo.icon

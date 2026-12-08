@@ -1,3 +1,115 @@
 # condor-mobile
 
-The Condor phone app for golfers and caddies (Expo, React Native).
+The Condor phone app, one app for golfers (club members) and caddies. Golfers book caddies for tee times; caddies set their availability and accept or decline loops. It talks to [condor-api](https://github.com/frankschweitzer/condor-api) on Cloud Run.
+
+- **Stack:** Expo SDK 58 (React Native 0.88), TypeScript (strict), Expo Router (file routes in `src/app`), TanStack Query, Firebase JS SDK (auth, persisted in AsyncStorage), and an `openapi-fetch` client generated from condor-api's OpenAPI spec. ESLint and Prettier for linting, Jest (`jest-expo`) and React Native Testing Library for tests.
+- **Design:** Figma file `bvuwc7w2oPXwx7coWsCXL8`. The [Mobile App page](https://www.figma.com/design/bvuwc7w2oPXwx7coWsCXL8/Condor?node-id=1-2) gives layout; the Design System page gives the tokens in `src/theme/tokens.ts`.
+- **Status:** scaffold (MOB-0). Sign-in and roles come in MOB-7; the real screens in MOB-1 to MOB-6.
+
+## Getting started
+
+Node 24 (`.nvmrc`; the Firebase SDK requires it).
+
+```bash
+npm ci
+cp .env.local.example .env.local   # then fill in EXPO_PUBLIC_FIREBASE_API_KEY (see Environment)
+npm start                          # Expo dev server; shows a QR code
+```
+
+### On your phone with Expo Go (quickest)
+
+1. Install **Expo Go** from the App Store or Play Store. It must support SDK 58; update it if it says the project is incompatible.
+2. Put the phone on the same Wi-Fi as your computer and run `npm start`.
+3. Scan the QR code: on iPhone with the Camera app, on Android from inside Expo Go.
+
+If the phone can't reach your computer (guest Wi-Fi, VPN, corporate network), run `npx expo start --tunnel` instead.
+
+Everything in the app today runs in Expo Go. Once a library with its own native code is added (push notifications in MOB-7, for example), Expo Go is no longer enough and you need a dev build.
+
+### On your phone with a dev build
+
+A dev build is your own copy of the app with the native modules this project needs, which then loads JavaScript from `npm start` just like Expo Go does.
+
+- **Cloud build with EAS** (no Xcode or Android Studio needed): `npx eas-cli@latest build --profile development --platform ios` (or `android`), then install it from the link EAS prints. An Expo account is needed; an iPhone also needs an Apple Developer account and the device registered (`npx eas-cli@latest device:create`). The first run sets up `eas.json`.
+- **Local build** with a phone plugged in: `npx expo run:ios --device` (Xcode) or `npx expo run:android --device` (Android Studio and SDK).
+
+Then run `npm start` and open the project from the dev build.
+
+`ios/` and `android/` are generated (Continuous Native Generation) and gitignored. Configure native settings in `app.json` and config plugins, never by editing those folders by hand.
+
+### Simulators
+
+`npm run ios` (Xcode, macOS) or `npm run android` (an Android emulator) opens the app in Expo Go on a simulator.
+
+## Scripts
+
+| Script                     | What                                                     |
+| -------------------------- | -------------------------------------------------------- |
+| `npm start`                | Expo dev server                                          |
+| `npm run lint`             | ESLint (`eslint-config-expo`) + Prettier check           |
+| `npm run format`           | Prettier write                                           |
+| `npm run typecheck`        | `tsc --noEmit`                                           |
+| `npm test`                 | Jest (`jest-expo` preset) + React Native Testing Library |
+| `npm run gen:api [-- ref]` | refresh the API spec + client types (see API client)     |
+| `npm run gen:api:check`    | CI: spec and types match the pinned condor-api commit    |
+| `npm run doctor`           | `expo-doctor`: dependency versions match the SDK         |
+
+Add Expo and React Native packages with `npx expo install <pkg>` (not `npm install`), so their versions match SDK 58.
+
+## Environment
+
+The config comes from `EXPO_PUBLIC_*` variables, which Expo builds into the app bundle. None of it is secret.
+
+- `.env` (committed): `EXPO_PUBLIC_API_BASE_URL` (dev Cloud Run, `https://condor-api-hpgw2rr6aq-uc.a.run.app`) and the Firebase web config for the dev project `condor-dev-0fa3`, the same public config condor-web uses.
+- `EXPO_PUBLIC_FIREBASE_API_KEY` is not committed, to keep secret-scanning alerts quiet. Put it in `.env.local` (gitignored). Get it from condor-api: `terraform -chdir=infra/envs/dev output -json firebase_web_config | jq -r .apiKey`, or copy `VITE_FIREBASE_API_KEY` from condor-web's `.env.local`.
+
+If a variable is missing, the app fails at startup and names it (`src/lib/parse-config.ts`). To point at a local condor-api, set `EXPO_PUBLIC_API_BASE_URL=http://<your-computer's-LAN-IP>:8080` in `.env.local`. On a phone, `localhost` is the phone itself. Restart `npm start` after changing env files.
+
+## API client
+
+`src/api/schema.d.ts` is generated by `openapi-typescript` from `openapi/openapi.json`, a copy of condor-api's committed spec at the commit pinned in `openapi/condor-api.sha`. Both files are committed, so builds are reproducible and an API change shows up as a diff in review. This works the same way as condor-web.
+
+```bash
+npm run gen:api            # re-download at the pinned SHA and regenerate
+npm run gen:api -- main    # pin a new condor-api commit (SHA, branch or tag), then regenerate
+```
+
+`src/api/index.ts` exports `api`, an `openapi-fetch` client with `baseUrl` from config. When a user is signed in, it adds `Authorization: Bearer <Firebase ID token>`:
+
+```ts
+const { data, error } = await api.GET('/golfers/me/bookings')
+```
+
+Use it through TanStack Query (`useQuery` / `useMutation`). The `QueryClientProvider` lives in `src/app/_layout.tsx`.
+
+Notes:
+
+- The spec has no `servers` entry, so the client sets `baseUrl`.
+- `POST /bookings` returns the plain booking row, without the nested club, caddie or golfer.
+- On `*.run.app`, paths ending in `z` are blocked, so `/healthz` there needs a trailing slash.
+
+## Firebase
+
+`src/lib/firebase.ts` sets up the app and `auth` with `initializeAuth` and `getReactNativePersistence(AsyncStorage)`, so a session survives app restarts. Metro loads the React Native build of `firebase/auth`. `tsconfig.json` maps `firebase/auth` to the matching typings, because the package's default typings are the web ones. There is no sign-in UI yet (MOB-7).
+
+## Layout
+
+```
+src/
+  app/                 routes (Expo Router); every file here is a screen
+    _layout.tsx        root: fonts, splash, QueryClientProvider, Firebase init
+    index.tsx          temporary entry: pick member or caddie tabs (until MOB-7)
+    member/            tabs: Caddies, My rounds, Profile (Find hidden, LATER-2)
+    caddie/            tabs: Home, Bookings, Standing, Profile (Events hidden, LATER-1)
+  api/                 generated schema + openapi-fetch client
+  components/          shared UI (tab bar look, placeholder screen)
+  lib/                 config, Firebase, query client
+  theme/               design tokens (colors, type, radius, spacing) and fonts
+  __tests__/           tests that import routes (kept out of src/app)
+```
+
+Hidden tabs use `href: null`: the route exists, but there is no tab button for it. Fonts (Cormorant Garamond Medium; DM Sans Regular and Medium) load through `expo-font` from `@expo-google-fonts/*`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on PRs and on `main`: lint, typecheck, `gen:api:check`, tests and `expo-doctor`. It needs no secrets. `main` is protected by the "main: owner approval required" ruleset, the same one condor-api and condor-web use.
