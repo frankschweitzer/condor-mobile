@@ -33,5 +33,9 @@ jobs:
       - name: API spec and schema.d.ts match the pinned condor-api commit
         run: npm run gen:api:check
       - run: npm test -- --ci
-      - name: Expo doctor (dependency versions match the SDK)
+      # Warning only: expo-doctor compares against the newest Expo patch
+      # release, so a new Expo release turns it red without any change here.
+      # Fix drift with `npx expo install --fix` in its own PR.
+      - name: Expo doctor (dependency versions match the SDK, warning only)
+        continue-on-error: true
         run: npx --yes expo-doctor
