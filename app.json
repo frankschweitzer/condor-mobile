@@ -29,6 +29,12 @@
       "expo-router",
       "expo-font",
       [
+        "expo-notifications",
+        {
+          "color": "#1E4E2E"
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#FAF2E6",

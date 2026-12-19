@@ -15,6 +15,8 @@ export const colors = {
   destructive: '#AC312C',
   border: '#E1D6C6',
   input: '#D6D0C6',
+  /** Error text on the brand green (sign-in screens); destructive is too dark there. */
+  destructiveOnBrand: '#F4C3BE',
 } as const
 
 /**

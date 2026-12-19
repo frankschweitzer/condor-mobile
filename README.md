@@ -4,7 +4,7 @@ The Condor phone app, one app for golfers (club members) and caddies. Golfers bo
 
 - **Stack:** Expo SDK 58 (React Native 0.88), TypeScript (strict), Expo Router (file routes in `src/app`), TanStack Query, Firebase JS SDK (auth, persisted in AsyncStorage), and an `openapi-fetch` client generated from condor-api's OpenAPI spec. ESLint and Prettier for linting, Jest (`jest-expo`) and React Native Testing Library for tests.
 - **Design:** Figma file `bvuwc7w2oPXwx7coWsCXL8`. The [Mobile App page](https://www.figma.com/design/bvuwc7w2oPXwx7coWsCXL8/Condor?node-id=1-2) gives layout; the Design System page gives the tokens in `src/theme/tokens.ts`.
-- **Status:** scaffold (MOB-0). Sign-in and roles come in MOB-7; the real screens in MOB-1 to MOB-6.
+- **Status:** scaffold (MOB-0) plus sign-in, roles and push registration (MOB-7). The real tab screens come in MOB-1 to MOB-6.
 
 ## Getting started
 
@@ -24,7 +24,7 @@ npm start                          # Expo dev server; shows a QR code
 
 If the phone can't reach your computer (guest Wi-Fi, VPN, corporate network), run `npx expo start --tunnel` instead.
 
-Everything in the app today runs in Expo Go. Once a library with its own native code is added (push notifications in MOB-7, for example), Expo Go is no longer enough and you need a dev build.
+Everything except push notifications runs in Expo Go. Expo Go has no remote push (removed in SDK 53), so the app skips push registration there and carries on; see Push notifications. To test push you need a dev build.
 
 ### On your phone with a dev build
 
@@ -90,7 +90,31 @@ Notes:
 
 ## Firebase
 
-`src/lib/firebase.ts` sets up the app and `auth` with `initializeAuth` and `getReactNativePersistence(AsyncStorage)`, so a session survives app restarts. Metro loads the React Native build of `firebase/auth`. `tsconfig.json` maps `firebase/auth` to the matching typings, because the package's default typings are the web ones. There is no sign-in UI yet (MOB-7).
+`src/lib/firebase.ts` sets up the app and `auth` with `initializeAuth` and `getReactNativePersistence(AsyncStorage)`, so a session survives app restarts. Metro loads the React Native build of `firebase/auth`. `tsconfig.json` maps `firebase/auth` to the matching typings, because the package's default typings are the web ones.
+
+## Sign-in and roles
+
+Email and password only for the MVP (Google and Apple are MOB-8). Screens follow the Figma Sign-in frames: Choose role (`15:2`), Member sign-in (`15:16`) and Caddie sign-in (`15:39`), plus a password field that Figma doesn't have.
+
+- **Signed out:** `/sign-in` (Choose role), then `/sign-in/member` or `/sign-in/caddie`. Each screen can sign in or create an account. Creating an account also creates the role's profile: `POST /golfers/me` (name as the club knows you, plus ZIP code, which the API requires) or `POST /caddies/me` (name). The member Club field from Figma is left to MOB-1's join-a-club flow (`homeClubId` is optional).
+- **Signed in:** `/` calls `GET /me` and redirects with `resolveDestination()` (`src/lib/roles.ts`): the tabs of the profile the user holds; for someone with both, the role they last chose (kept in AsyncStorage); `/onboarding/member` or `/onboarding/caddie` when the chosen role has no profile yet; `/onboarding` (choose a role) when they have neither.
+- **Guard:** `src/app/_layout.tsx` uses `Stack.Protected`, so signing in or out (or a lost session) moves the user between the two route sets.
+- **Profile tab:** shows the signed-in email, a role switcher for people with both profiles ("Switch to caddie"), or "Become a caddie" / "Add a member profile", and Sign out. Sign out unregisters the push token, signs out of Firebase and clears the query cache.
+- Firebase errors are turned into plain messages in `src/lib/auth-errors.ts` (wrong password, email already in use, weak password and so on).
+- `useSession()` (`src/lib/session.tsx`) gives the Firebase user, the active role and `signOut`. `useMe()` (`src/lib/me.ts`) is the shared `GET /me` query.
+
+## Push notifications
+
+condor-api sends pushes through Firebase Cloud Messaging, so the app registers an **FCM registration token** with `POST /me/device-tokens` after sign-in and removes it with `DELETE /me/device-tokens/{token}` on sign-out (`src/lib/push.ts`). It asks for notification permission with `expo-notifications`.
+
+| Where                | What happens                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expo Go              | Skipped (no remote push in Expo Go since SDK 53). Sign-in works normally.                                                                                                                                                                                                                                                                                                                    |
+| Simulator / emulator | Skipped (they can't receive remote pushes).                                                                                                                                                                                                                                                                                                                                                  |
+| Android dev build    | Asks for permission, then registers the FCM token from `getDevicePushTokenAsync()`. Needs `google-services.json` from a Firebase Android app with package `com.condor.mobile.dev`: set `GOOGLE_SERVICES_JSON=/path/to/google-services.json` (read by `app.config.ts`) before `npx expo run:android` or an EAS build (use an EAS file env var there). Without it, registration fails quietly. |
+| iOS dev build        | Asks for permission but does **not** register yet. iOS gives an APNs token, which FCM rejects; an FCM token on iOS needs the Firebase iOS SDK (`@react-native-firebase/messaging`) and an iOS app in Firebase.                                                                                                                                                                               |
+
+The dev Firebase project has no Android or iOS app registered yet, so push needs that Firebase setup (not part of MOB-7) before it can deliver. `google-services.json` and `GoogleService-Info.plist` are gitignored.
 
 ## Layout
 
@@ -98,14 +122,17 @@ Notes:
 src/
   app/                 routes (Expo Router); every file here is a screen
     _layout.tsx        root: fonts, splash, QueryClientProvider, Firebase init
-    index.tsx          temporary entry: pick member or caddie tabs (until MOB-7)
+    index.tsx          signed-in entry: GET /me picks the tabs or profile creation
+    sign-in/           signed out: Choose role, member and caddie sign-in
+    onboarding/        signed in without the needed profile: create it
     member/            tabs: Caddies, My rounds, Profile (Find hidden, LATER-2)
     caddie/            tabs: Home, Bookings, Standing, Profile (Events hidden, LATER-1)
   api/                 generated schema + openapi-fetch client
-  components/          shared UI (tab bar look, placeholder screen)
-  lib/                 config, Firebase, query client
+  components/          shared UI (tab bar, sign-in controls, Profile account block)
+  lib/                 config, Firebase, query client, session, roles, push
   theme/               design tokens (colors, type, radius, spacing) and fonts
   __tests__/           tests that import routes (kept out of src/app)
+  testing/             test helpers
 ```
 
 Hidden tabs use `href: null`: the route exists, but there is no tab button for it. Fonts (Cormorant Garamond Medium; DM Sans Regular and Medium) load through `expo-font` from `@expo-google-fonts/*`.

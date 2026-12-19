@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from '@/components/placeholder-screen'
+import { ProfileScreen } from '@/components/profile-screen'
 
 export default function Screen() {
-  return <PlaceholderScreen title="Profile" />
+  return <ProfileScreen role="caddie" />
 }
