@@ -1,6 +1,8 @@
+import { router } from 'expo-router'
 import { useEffect, useRef } from 'react'
 
 import { api } from '@/api'
+import { watchCaddieBookingTaps } from '@/lib/caddie-push-links'
 import { useMe } from '@/lib/me'
 import { registerForPush, watchPushToken } from '@/lib/push'
 import { useSession } from '@/lib/session'
@@ -11,7 +13,7 @@ import { useSession } from '@/lib/session'
  * skips quietly (see src/lib/push.ts).
  */
 export function PushRegistration() {
-  const { user } = useSession()
+  const { user, setActiveRole } = useSession()
   const me = useMe()
   const registeredFor = useRef<string | null>(null)
   const uid = user?.uid
@@ -28,6 +30,15 @@ export function PushRegistration() {
   }, [uid, ready])
 
   useEffect(() => (uid ? watchPushToken(api) : undefined), [uid])
+
+  // MOB-5: tapping a caddie booking push opens it (once GET /me says they're a caddie).
+  const isCaddie = !!me.data?.caddie
+  useEffect(() => {
+    if (!uid || !isCaddie) return
+    return watchCaddieBookingTaps((href) => {
+      setActiveRole('caddie').then(() => router.push(href))
+    })
+  }, [uid, isCaddie, setActiveRole])
 
   return null
 }
