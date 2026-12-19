@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from '@/components/placeholder-screen'
+import { CaddieStanding } from '@/components/caddie-standing'
 
 export default function Screen() {
-  return <PlaceholderScreen title="Standing" />
+  return <CaddieStanding />
 }

@@ -1,5 +1,5 @@
-import { ProfileScreen } from '@/components/profile-screen'
+import { CaddieProfile } from '@/components/caddie-profile'
 
 export default function Screen() {
-  return <ProfileScreen role="caddie" />
+  return <CaddieProfile />
 }
