@@ -1,12 +1,13 @@
 import { useLocalSearchParams } from 'expo-router'
 
-import { PlaceholderScreen } from '@/components/placeholder-screen'
+import { BookSheet } from '@/components/book/book-sheet'
 
-/**
- * Where "Book" leads. MOB-2 builds the booking sheet here; it receives
- * `caddieId`, `clubId` and `teeTime` (ISO instant) as search params.
- */
+/** Book sheet (MOB-2), opened from Book with `caddieId`, `clubId` and `teeTime` (ISO instant). */
 export default function BookScreen() {
-  useLocalSearchParams<{ caddieId: string; clubId: string; teeTime: string }>()
-  return <PlaceholderScreen title="Book a caddie" ticket="MOB-2" />
+  const { caddieId, clubId, teeTime } = useLocalSearchParams<{
+    caddieId: string
+    clubId: string
+    teeTime: string
+  }>()
+  return <BookSheet caddieId={caddieId ?? ''} clubId={clubId ?? ''} teeTime={teeTime ?? ''} />
 }

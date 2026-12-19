@@ -202,6 +202,7 @@ describe('caddies list', () => {
     '/me': () => apiResult(200, me()),
     '/golfers/me/memberships': () => apiResult(200, page([membership('active')])),
     '/clubs/{id}': () => apiResult(200, club),
+    '/caddies/{id}': () => apiResult(200, { ...caddie, bio: null }),
     '/clubs/{id}/caddies/available': () =>
       apiResult(200, { ...page(caddies), teeTime: '', roundEndsAt: '' }),
   })
@@ -271,12 +272,12 @@ describe('caddies list', () => {
     ).toBeTruthy()
   })
 
-  it('opens the booking placeholder from Book', async () => {
+  it('opens the Book sheet from Book', async () => {
     serve(routes())
     const router = await renderCaddies()
     await fireEvent.press(await screen.findByRole('button', { name: 'Book Eleanor Whitfield' }))
 
-    expect(await screen.findByText('Book a caddie')).toBeTruthy()
+    expect(await screen.findByText('Book Eleanor')).toBeTruthy()
     expect(router.getPathname()).toBe('/member/caddies/book')
     expect(router.getSearchParams()).toEqual({
       caddieId: CADDIE,
