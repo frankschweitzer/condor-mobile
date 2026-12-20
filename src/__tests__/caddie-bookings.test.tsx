@@ -41,7 +41,14 @@ function booking(status: BookingStatus, overrides: Partial<Booking> = {}): Booki
       timezone: 'America/New_York',
       logoUrl: null,
     },
-    caddie: { id: 'caddie-1', name: 'Sam Reed', photoUrl: null },
+    caddie: {
+      id: 'caddie-1',
+      name: 'Sam Reed',
+      photoUrl: null,
+      age: null,
+      handicap: null,
+      trainedAt: null,
+    },
     golfer: { id: 'golfer-1', name: 'Mr. Whitaker', photoUrl: null },
     ...overrides,
   }

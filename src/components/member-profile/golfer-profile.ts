@@ -4,28 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, type components } from '@/api'
 import { ApiError } from '@/api/errors'
+import { parseHandicap } from '@/lib/handicap'
+
+export { handicapText, parseHandicap } from '@/lib/handicap'
 
 export type GolferPatch = { name: string; handicap: number | null; homeClubId: string | null }
 export type ClubSummary = components['schemas']['ClubSummary']
-
-/** Parses the handicap field. Empty is "no handicap"; the API allows -10 to 54. */
-export function parseHandicap(text: string): { value: number | null } | { error: string } {
-  const t = text.trim().replace(',', '.')
-  if (!t) return { value: null }
-  // A plus handicap ("+2") is stored as a negative number.
-  const n = t.startsWith('+') ? -Number(t.slice(1)) : Number(t)
-  if (!Number.isFinite(n) || !/^[+-]?\d+(\.\d)?$/.test(t)) {
-    return { error: 'Enter your handicap as a number, like 12 or 8.4.' }
-  }
-  if (n < -10 || n > 54) return { error: 'Handicap must be between +10 and 54.' }
-  return { value: n }
-}
-
-/** How a stored handicap reads in the field: -2 is "+2". */
-export function handicapText(value: number | null) {
-  if (value === null) return ''
-  return value < 0 ? `+${-value}` : String(value)
-}
 
 export function validateGolfer(values: { name: string; handicap: string }) {
   if (!values.name.trim()) return 'Enter your name as the club knows you.'
