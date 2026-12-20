@@ -1,14 +1,15 @@
 // A caddie's full profile: GET /caddies/{id}, GET /caddies/{id}/reviews,
 // favorite / unfavorite, and Book (MOB-2's route) when opened from a tee time.
 //
-// Hidden for the MVP: age, hometown and "trained at" (not stored yet).
+// Age, handicap and "trained at" show when set (MOB-9; never the birth date,
+// which the API keeps from golfers). Hidden for the MVP: hometown.
 
 import { router, useLocalSearchParams } from 'expo-router'
 import { FlatList, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { BackLink } from '@/components/caddies/back-link'
-import { CaddiePhoto, DetailRow, StatStrip } from '@/components/caddies/caddie-card'
+import { CaddiePhoto, DetailRow, PersonalRows, StatStrip } from '@/components/caddies/caddie-card'
 import { Button, caddieStyles, Eyebrow, LoadMore, Loading, Message } from '@/components/caddies/ui'
 import {
   type CaddieReview,
@@ -82,6 +83,7 @@ export default function CaddieProfileScreen() {
         />
         <View style={styles.details}>
           <DetailRow label="EXPERIENCE" value={experienceText(c.yearsExperience)} />
+          <PersonalRows caddie={c} />
           {c.bio ? <DetailRow label="ABOUT" value={c.bio} /> : null}
         </View>
         {canBook ? (

@@ -16,6 +16,29 @@ jest.mock('firebase/auth', () => ({
 jest.mock('@/api', () => ({
   api: { GET: jest.fn(), POST: jest.fn(), PATCH: jest.fn(), DELETE: jest.fn() },
 }))
+// The native date picker, as a button that picks March 4, 1990.
+jest.mock('@expo/ui/community/datetime-picker', () => {
+  const { createElement } = jest.requireActual('react')
+  const { Pressable, Text } = jest.requireActual('react-native')
+  return {
+    DateTimePicker: ({
+      onValueChange,
+      maximumDate,
+    }: {
+      onValueChange: (event: object, date: Date) => void
+      maximumDate: Date
+    }) =>
+      createElement(
+        Pressable,
+        {
+          accessibilityRole: 'button',
+          accessibilityLabel: 'Pick March 4, 1990',
+          onPress: () => onValueChange({ nativeEvent: {} }, new Date(1990, 2, 4, 12)),
+        },
+        createElement(Text, null, `max ${maximumDate.getFullYear()}`),
+      ),
+  }
+})
 
 const caddie = {
   id: 'c1',
@@ -192,6 +215,8 @@ describe('Profile', () => {
         name: 'James Calloway',
         bio: 'Ten years on the Monterey peninsula.',
         yearsExperience: 10,
+        birthDate: null,
+        handicap: null,
       },
     })
     expect(await screen.findByText('Ten years on the Monterey peninsula.')).toBeTruthy()
@@ -201,6 +226,107 @@ describe('Profile', () => {
         (jest.mocked(api.GET).mock.calls as unknown[][]).filter((c) => c[0] === '/me').length,
       ).toBeGreaterThan(1),
     )
+  })
+
+  it('shows birth date, handicap and trained at (read only)', async () => {
+    apiGet({
+      '/me': () =>
+        apiResult(
+          200,
+          me({
+            ...caddie,
+            birthDate: '1990-03-04',
+            age: 36,
+            handicap: -1.5,
+            trainedAt: 'Pinehurst Caddie Academy',
+          }),
+        ),
+    })
+    await renderTab('profile')
+
+    expect(await screen.findByText('March 4, 1990')).toBeTruthy()
+    expect(screen.getByText('+1.5')).toBeTruthy()
+    expect(screen.getByText('TRAINED AT')).toBeTruthy()
+    expect(screen.getByText('Pinehurst Caddie Academy')).toBeTruthy()
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit profile' }))
+    expect(screen.getByRole('button', { name: 'Birth date' })).toBeTruthy()
+    expect(screen.getByDisplayValue('+1.5')).toBeTruthy()
+    // Trained at is never an editable field.
+    expect(screen.queryByLabelText(/trained at/i)).toBeNull()
+    expect(screen.queryByDisplayValue('Pinehurst Caddie Academy')).toBeNull()
+  })
+
+  it('hides birth date, handicap and trained at when they are null', async () => {
+    apiGet({
+      '/me': () =>
+        apiResult(
+          200,
+          me({ ...caddie, birthDate: null, age: null, handicap: null, trainedAt: null }),
+        ),
+    })
+    await renderTab('profile')
+
+    expect(await screen.findByText('James Calloway')).toBeTruthy()
+    expect(screen.queryByText('BIRTH DATE')).toBeNull()
+    expect(screen.queryByText('HANDICAP')).toBeNull()
+    expect(screen.queryByText('TRAINED AT')).toBeNull()
+  })
+
+  it('sets birth date and handicap, never sending trainedAt', async () => {
+    let current = me({ ...caddie, trainedAt: 'Bandon Dunes' })
+    apiGet({ '/me': () => apiResult(200, current) })
+    jest.mocked(api.PATCH).mockImplementation(((_path: string, { body }: { body: object }) => {
+      current = me({ ...current.caddie, ...body })
+      return apiResult(200, current.caddie)
+    }) as never)
+    await renderTab('profile')
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Edit profile' }))
+    await fireEvent.press(screen.getByRole('button', { name: 'Birth date' }))
+    await fireEvent.press(screen.getByRole('button', { name: 'Pick March 4, 1990' }))
+    await fireEvent.press(screen.getByRole('button', { name: 'Done choosing birth date' }))
+    await fireEvent.changeText(screen.getByLabelText('Handicap'), '+2')
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+
+    const { body } = (jest.mocked(api.PATCH).mock.calls as unknown[][])[0]![1] as { body: object }
+    expect(body).toEqual({
+      name: 'James Calloway',
+      bio: 'Looped at Pebble for six summers.',
+      yearsExperience: 6,
+      birthDate: '1990-03-04',
+      handicap: -2,
+    })
+    expect(body).not.toHaveProperty('trainedAt')
+    expect(await screen.findByText('March 4, 1990')).toBeTruthy()
+    expect(screen.getByText('+2')).toBeTruthy()
+  })
+
+  it('clears birth date and handicap with null', async () => {
+    apiGet({ '/me': () => apiResult(200, me({ ...caddie, birthDate: '1990-03-04', handicap: 7 })) })
+    jest.mocked(api.PATCH).mockImplementation((() => apiResult(200, caddie)) as never)
+    await renderTab('profile')
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Edit profile' }))
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear birth date' }))
+    await fireEvent.changeText(screen.getByLabelText('Handicap'), '')
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+
+    expect(api.PATCH).toHaveBeenCalledWith('/caddies/me', {
+      body: expect.objectContaining({ birthDate: null, handicap: null }),
+    })
+  })
+
+  it('rejects a handicap outside +10 to 54', async () => {
+    apiGet({ '/me': () => apiResult(200, me()) })
+    await renderTab('profile')
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Edit profile' }))
+    await fireEvent.changeText(screen.getByLabelText('Handicap'), '55')
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Handicap must be between +10 and 54.')).toBeTruthy()
+    expect(api.PATCH).not.toHaveBeenCalled()
   })
 
   it('checks the form before saving', async () => {

@@ -89,6 +89,9 @@ const caddie = {
   suggestedRateCents: 9500,
   favorite: false,
   loopedWithYou: false,
+  age: null,
+  handicap: null,
+  trainedAt: null,
 }
 
 type Routes = Record<string, (options?: { params?: { query?: object } }) => unknown>
@@ -226,7 +229,22 @@ describe('caddies list', () => {
     })
     // Hidden for the MVP.
     expect(screen.queryByText(/on duty/i)).toBeNull()
+    // Null fields hide their rows.
+    expect(screen.queryByText('AGE')).toBeNull()
     expect(screen.queryByText('HANDICAP')).toBeNull()
+    expect(screen.queryByText('TRAINED AT')).toBeNull()
+  })
+
+  it('shows age, handicap and trained at on the card when set', async () => {
+    serve(routes([{ ...caddie, age: 34, handicap: -2, trainedAt: 'Pinehurst Caddie Academy' }]))
+    await renderCaddies()
+
+    expect(await screen.findByText('Eleanor Whitfield')).toBeTruthy()
+    expect(screen.getByText('AGE')).toBeTruthy()
+    expect(screen.getByText('34')).toBeTruthy()
+    expect(screen.getByText('HANDICAP')).toBeTruthy()
+    expect(screen.getByText('+2')).toBeTruthy()
+    expect(screen.getByText('Pinehurst Caddie Academy')).toBeTruthy()
   })
 
   it('refetches for another day and tee time', async () => {
@@ -296,6 +314,9 @@ describe('caddie profile', () => {
     yearsExperience: 6,
     ratingAvg: 4.9,
     ratingCount: 1,
+    age: null,
+    handicap: null,
+    trainedAt: null,
   }
   const review = {
     id: 'r1',
@@ -331,6 +352,46 @@ describe('caddie profile', () => {
     expect(
       await screen.findByRole('button', { name: 'Add Eleanor Whitfield to favorites' }),
     ).toBeTruthy()
+  })
+
+  it('shows the age, never a birth date, with handicap and trained at', async () => {
+    serve({
+      '/me': () => apiResult(200, me()),
+      // The API never sends birthDate to golfers; even if it did, it stays hidden.
+      '/caddies/{id}': () =>
+        apiResult(200, {
+          ...profile,
+          age: 29,
+          birthDate: '1997-05-17',
+          handicap: 8.4,
+          trainedAt: 'Bandon Dunes',
+        }),
+      '/caddies/{id}/reviews': () => apiResult(200, page([])),
+    })
+    await renderCaddies(`/member/caddies/${CADDIE}`)
+
+    expect(await screen.findByText('AGE')).toBeTruthy()
+    expect(screen.getByText('29')).toBeTruthy()
+    expect(screen.getByText('8.4')).toBeTruthy()
+    expect(screen.getByText('TRAINED AT')).toBeTruthy()
+    expect(screen.getByText('Bandon Dunes')).toBeTruthy()
+    expect(screen.queryByText(/birth/i)).toBeNull()
+    expect(screen.queryByText(/1997/)).toBeNull()
+    expect(screen.queryByText(/May 17/)).toBeNull()
+  })
+
+  it('hides age, handicap and trained at when they are null', async () => {
+    serve({
+      '/me': () => apiResult(200, me()),
+      '/caddies/{id}': () => apiResult(200, profile),
+      '/caddies/{id}/reviews': () => apiResult(200, page([])),
+    })
+    await renderCaddies(`/member/caddies/${CADDIE}`)
+
+    expect(await screen.findByText('UVA women’s golf.')).toBeTruthy()
+    expect(screen.queryByText('AGE')).toBeNull()
+    expect(screen.queryByText('HANDICAP')).toBeNull()
+    expect(screen.queryByText('TRAINED AT')).toBeNull()
   })
 
   it('shows empty reviews and no Book without a tee time', async () => {

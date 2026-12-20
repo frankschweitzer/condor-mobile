@@ -1,8 +1,9 @@
 // Caddie card from Figma 16:26: photo with name and club, a stat strip,
 // details, then "View full profile" and "Book".
 //
-// Hidden for the MVP: "Available now" (on duty, API-CAD-1), handicap, age,
-// hometown and "trained at" (not stored by the API yet).
+// Age, handicap and "trained at" (MOB-9) show only when set; the API never
+// sends golfers a caddie's birth date. Hidden for the MVP: "Available now"
+// (on duty, API-CAD-1) and hometown.
 
 import { Image } from 'expo-image'
 import { StyleSheet, Text, View } from 'react-native'
@@ -13,6 +14,7 @@ import {
   formatRate,
   formatRating,
 } from '@/lib/member-caddies'
+import { handicapText } from '@/lib/handicap'
 import { colors, fonts, radius, spacing } from '@/theme'
 import { Button, caddieStyles, HeartButton } from './ui'
 
@@ -48,6 +50,7 @@ export function CaddieCard({ caddie, clubName, onViewProfile, onBook, onToggleFa
       />
       <View style={styles.details}>
         <DetailRow label="EXPERIENCE" value={experienceText(caddie.yearsExperience)} />
+        <PersonalRows caddie={caddie} />
         <DetailRow
           label="REVIEWS"
           value={
@@ -150,6 +153,25 @@ export function StatStrip({ stats }: { stats: { label: string; value: string }[]
         </View>
       ))}
     </View>
+  )
+}
+
+/** Age, handicap and trained at, each only when the API sends a value. */
+export function PersonalRows({
+  caddie,
+}: {
+  caddie: { age?: number | null; handicap?: number | null; trainedAt?: string | null }
+}) {
+  return (
+    <>
+      {caddie.age !== null && caddie.age !== undefined ? (
+        <DetailRow label="AGE" value={String(caddie.age)} />
+      ) : null}
+      {caddie.handicap !== null && caddie.handicap !== undefined ? (
+        <DetailRow label="HANDICAP" value={handicapText(caddie.handicap)} />
+      ) : null}
+      {caddie.trainedAt ? <DetailRow label="TRAINED AT" value={caddie.trainedAt} /> : null}
+    </>
   )
 }
 

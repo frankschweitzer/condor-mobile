@@ -1,8 +1,10 @@
-// Caddie Profile tab (MOB-6, Figma 15:365): name, photo placeholder, bio and
-// years of experience, editable with PATCH /caddies/me, then the MOB-7
-// account block (role switcher, sign out). Hidden for the MVP: the
-// "Verification pending" banner (VER-1) and photo upload (BE-24).
+// Caddie Profile tab (MOB-6, Figma 15:365): name, photo placeholder, bio,
+// years of experience, birth date and handicap (MOB-9), editable with
+// PATCH /caddies/me, then the MOB-7 account block (role switcher, sign out).
+// "Trained at" is read only: Condor sets it during verification. Hidden for
+// the MVP: the "Verification pending" banner (VER-1) and photo upload (BE-24).
 
+import { DateTimePicker } from '@expo/ui/community/datetime-picker'
 import { useState } from 'react'
 import {
   ActivityIndicator,
@@ -19,13 +21,19 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import {
+  birthDateFromPicker,
+  birthDateToPicker,
   type Caddie,
   draftFrom,
+  formatBirthDate,
   MAX_BIO,
   MAX_YEARS,
+  maxBirthDate,
+  MIN_BIRTH_DATE,
   useUpdateCaddieProfile,
   validateDraft,
 } from '@/lib/caddie-profile'
+import { handicapText } from '@/lib/handicap'
 import { useMe, profileErrorMessage } from '@/lib/me'
 import { colors, fonts, radius, spacing, type } from '@/theme'
 import { AccountSection } from './account-section'
@@ -97,6 +105,28 @@ function Details({ caddie, onEdit }: { caddie: Caddie; onEdit: () => void }) {
         </Text>
       </View>
 
+      {caddie.birthDate ? (
+        <View style={styles.block}>
+          <Text style={styles.label}>BIRTH DATE</Text>
+          <Text style={styles.body}>{formatBirthDate(caddie.birthDate)}</Text>
+        </View>
+      ) : null}
+
+      {caddie.handicap !== null && caddie.handicap !== undefined ? (
+        <View style={styles.block}>
+          <Text style={styles.label}>HANDICAP</Text>
+          <Text style={styles.body}>{handicapText(caddie.handicap)}</Text>
+        </View>
+      ) : null}
+
+      {caddie.trainedAt ? (
+        <View style={styles.block}>
+          <Text style={styles.label}>TRAINED AT</Text>
+          <Text style={styles.body}>{caddie.trainedAt}</Text>
+          <Text style={styles.hint}>Set by Condor during verification.</Text>
+        </View>
+      ) : null}
+
       <Button label="Edit profile" onPress={onEdit} />
     </View>
   )
@@ -147,6 +177,18 @@ function EditForm({ caddie, onDone }: { caddie: Caddie; onDone: () => void }) {
         keyboardType="number-pad"
         maxLength={String(MAX_YEARS).length}
       />
+      <BirthDateField
+        value={draft.birthDate}
+        onChange={(birthDate) => setDraft((d) => ({ ...d, birthDate }))}
+      />
+      <FormField
+        label="Handicap"
+        value={draft.handicap}
+        onChangeText={(handicap) => setDraft((d) => ({ ...d, handicap }))}
+        placeholder="e.g. 12, 8.4 or +2"
+        keyboardType="numbers-and-punctuation"
+        maxLength={5}
+      />
       {message ? (
         <Text style={styles.error} accessibilityRole="alert">
           {message}
@@ -156,6 +198,96 @@ function EditForm({ caddie, onDone }: { caddie: Caddie; onDone: () => void }) {
       <Button label="Cancel" onPress={onDone} tone="plain" disabled={update.isPending} />
     </View>
   )
+}
+
+/**
+ * Birth date: a row that opens the platform date picker (inline wheel on iOS,
+ * a dialog on Android), with Clear to remove it.
+ */
+function BirthDateField({
+  value,
+  onChange,
+}: {
+  value: string | null
+  onChange: (value: string | null) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const max = maxBirthDate()
+  const ios = Platform.OS === 'ios'
+
+  function openPicker() {
+    // iOS's wheel only reports changes, so start it on a sensible day.
+    if (ios && !value) onChange(defaultBirthDate(max))
+    setOpen(true)
+  }
+
+  const pickerValue = birthDateToPicker(value ?? defaultBirthDate(max))
+
+  return (
+    <View style={styles.block}>
+      <Text style={styles.label}>BIRTH DATE</Text>
+      <View style={styles.dateRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Birth date"
+          accessibilityValue={{ text: value ? formatBirthDate(value) : 'Not set' }}
+          onPress={() => (open && ios ? setOpen(false) : openPicker())}
+          style={[styles.input, styles.dateInput]}
+        >
+          <Text style={value ? styles.inputText : styles.placeholder}>
+            {value ? formatBirthDate(value) : 'Not set'}
+          </Text>
+        </Pressable>
+        {value ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear birth date"
+            hitSlop={8}
+            onPress={() => {
+              setOpen(false)
+              onChange(null)
+            }}
+          >
+            <Text style={styles.link}>Clear</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {open ? (
+        <>
+          <DateTimePicker
+            testID="birth-date-picker"
+            value={pickerValue}
+            mode="date"
+            display={ios ? 'spinner' : 'default'}
+            minimumDate={birthDateToPicker(MIN_BIRTH_DATE)}
+            maximumDate={birthDateToPicker(max)}
+            accentColor={colors.brand}
+            onValueChange={(_event, date) => {
+              onChange(birthDateFromPicker(date))
+              if (!ios) setOpen(false)
+            }}
+            onDismiss={() => setOpen(false)}
+          />
+          {ios ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Done choosing birth date"
+              onPress={() => setOpen(false)}
+              style={styles.done}
+            >
+              <Text style={styles.link}>Done</Text>
+            </Pressable>
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  )
+}
+
+/** Where the picker starts when no birth date is set: Jan 1, 30 years ago. */
+function defaultBirthDate(max: string) {
+  const year = Number(max.slice(0, 4)) - 15
+  return `${year}-01-01`
 }
 
 function FormField({ label, style, ...input }: TextInputProps & { label: string }) {
@@ -237,6 +369,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 12,
   },
+  inputText: { ...type.body, color: colors.foreground },
+  placeholder: { ...type.body, color: colors.mutedForeground },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  dateInput: { flex: 1 },
+  link: { fontFamily: fonts.sansMedium, fontSize: 16, color: colors.brand },
+  done: { alignSelf: 'flex-end', paddingVertical: spacing.sm },
+  hint: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.mutedForeground },
   bioInput: { minHeight: 120, textAlignVertical: 'top' },
   error: { ...type.body, color: colors.destructive },
   button: {
