@@ -30,10 +30,27 @@ Everything except push notifications runs in Expo Go. Expo Go has no remote push
 
 A dev build is your own copy of the app with the native modules this project needs, which then loads JavaScript from `npm start` just like Expo Go does.
 
-- **Cloud build with EAS** (no Xcode or Android Studio needed): `npx eas-cli@latest build --profile development --platform ios` (or `android`), then install it from the link EAS prints. An Expo account is needed; an iPhone also needs an Apple Developer account and the device registered (`npx eas-cli@latest device:create`). The first run sets up `eas.json`.
+- **Cloud build with EAS** (no Xcode or Android Studio needed): `npx eas-cli@latest build --profile development --platform ios` (or `android`), then install it from the link EAS prints. An Expo account is needed; an iPhone also needs an Apple Developer account and the device registered (`npx eas-cli@latest device:create`). Profiles are in `eas.json`.
 - **Local build** with a phone plugged in: `npx expo run:ios --device` (Xcode) or `npx expo run:android --device` (Android Studio and SDK).
 
 Then run `npm start` and open the project from the dev build.
+
+### TestFlight
+
+`eas.json` has three profiles: `development` (dev client), `preview` (internal install link) and `production` (App Store / TestFlight). Build numbers are kept by EAS (`appVersionSource: remote`) and bumped on every production build. `ios.config.usesNonExemptEncryption: false` in `app.json` skips App Store Connect's export-compliance question.
+
+One-time setup:
+
+1. `npx eas-cli@latest login`, then `npx eas-cli@latest init` to link an Expo project. `app.config.ts` passes `app.json` through, so if `init` can't write it for you, add the `extra.eas.projectId` it prints to `app.json`.
+2. Add the Firebase API key, which is only in your gitignored `.env.local`, to EAS (the other `EXPO_PUBLIC_*` values come from the committed `.env`): `npx eas-cli@latest env:create --environment production --name EXPO_PUBLIC_FIREBASE_API_KEY --visibility sensitive`. Without it the app stops at startup naming the missing variable.
+
+Each release, from an up-to-date `main`:
+
+```bash
+npx eas-cli@latest build --platform ios --profile production --auto-submit
+```
+
+The first run signs in to your Apple Developer account, creates the signing credentials and the App Store Connect app. After Apple processes the build it shows up in TestFlight.
 
 `ios/` and `android/` are generated (Continuous Native Generation) and gitignored. Configure native settings in `app.json` and config plugins, never by editing those folders by hand.
 

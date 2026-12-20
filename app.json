@@ -8,7 +8,10 @@
     "scheme": "condor",
     "userInterfaceStyle": "light",
     "ios": {
-      "bundleIdentifier": "com.condor.mobile.dev"
+      "bundleIdentifier": "com.condor.mobile.dev",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
