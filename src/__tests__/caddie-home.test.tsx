@@ -225,7 +225,12 @@ describe('Availability', () => {
   // Sunday Dec 6 2026, 5:00 AM in New York.
   const now = new Date('2026-12-06T10:00:00Z')
 
-  function serve(opts: { windows?: unknown[]; occurrences?: unknown[]; clubs?: (typeof clubA)[] }) {
+  function serve(opts: {
+    windows?: unknown[]
+    occurrences?: unknown[]
+    clubs?: (typeof clubA)[]
+    settings?: object
+  }) {
     const clubs = opts.clubs ?? [clubA]
     apiServes({
       '/caddies/me/affiliations': () => page(clubs.map((c) => affiliation(c, 'approved', null))),
@@ -235,6 +240,10 @@ describe('Availability', () => {
         zipcode: '',
         caddieResponseWindowMinutes: 3,
         defaultRoundMinutes: 240,
+        firstTeeMinutes: 360,
+        lastTeeMinutes: 990,
+        teeIntervalMinutes: 10,
+        ...opts.settings,
       }),
       '/caddies/me/availability': () => page(opts.windows ?? []),
       '/caddies/me/availability/occurrences': () => ({ items: opts.occurrences ?? [] }),
@@ -277,7 +286,7 @@ describe('Availability', () => {
         body: {
           clubId: 'club-a',
           startAt: '2026-12-06T11:00:00.000Z',
-          endAt: '2026-12-06T15:30:00.000Z',
+          endAt: '2026-12-06T15:59:00.000Z',
         },
       }),
     )
@@ -342,10 +351,48 @@ describe('Availability', () => {
     // 6:00–7:30 before the locked 8:00, then 8:30–4:30 after it.
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(2))
     expect(jest.mocked(api.POST).mock.calls.map((c) => (c[1] as { body: object }).body)).toEqual([
-      { clubId: 'club-a', startAt: '2026-12-06T11:00:00.000Z', endAt: '2026-12-06T16:30:00.000Z' },
-      { clubId: 'club-a', startAt: '2026-12-06T13:30:00.000Z', endAt: '2026-12-07T01:30:00.000Z' },
+      { clubId: 'club-a', startAt: '2026-12-06T11:00:00.000Z', endAt: '2026-12-06T16:59:00.000Z' },
+      { clubId: 'club-a', startAt: '2026-12-06T13:30:00.000Z', endAt: '2026-12-07T01:59:00.000Z' },
     ])
     expect(api.PATCH).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
+  })
+
+  it('shows the club’s hours and keeps saved availability outside them', async () => {
+    // Saved for 6:00 to 8:30 AM; the club now starts at 8:10.
+    const w = window('w1', '2026-12-08T11:00:00Z', '2026-12-08T17:30:00Z')
+    serve({
+      settings: { firstTeeMinutes: 490, lastTeeMinutes: 700 },
+      windows: [w],
+      occurrences: [
+        {
+          availabilityId: 'w1',
+          clubId: clubA.id,
+          timezone: NY,
+          startAt: w.startAt,
+          endAt: w.endAt,
+        },
+      ],
+    })
+    await renderWithQuery(<AvailabilityScreen now={now} />)
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Tuesday, December 8' }))
+    expect(await screen.findByText('2 open')).toBeTruthy()
+    const shown = screen.getAllByRole('checkbox').map((c) => c.props.accessibilityLabel)
+    expect(shown[0]).toBe('8:00 AM')
+    expect(shown.at(-1)).toBe('11:30 AM')
+    expect(screen.queryByText('AFTERNOON')).toBeNull()
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '8:30 AM' }))
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    // 6:00 stays; 8:00 now runs through 8:29.
+    await waitFor(() =>
+      expect(api.PATCH).toHaveBeenCalledWith('/caddies/me/availability/{id}', {
+        params: { path: { id: 'w1' } },
+        body: { startAt: '2026-12-08T11:00:00.000Z', endAt: '2026-12-08T17:29:00.000Z' },
+      }),
+    )
+    expect(api.DELETE).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
   })
 

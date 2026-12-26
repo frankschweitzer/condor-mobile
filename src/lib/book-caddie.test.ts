@@ -11,47 +11,51 @@ import {
 } from './book-caddie'
 
 jest.mock('@/api', () => ({ api: { POST: jest.fn() } }))
+// Pulls in firebase/auth, through member-caddies.
+jest.mock('./session', () => ({ useSession: jest.fn() }))
 
 const NY = 'America/New_York'
 // Friday 2027-03-05, 10:05 in New York.
 const NOW = new Date('2027-03-05T15:05:00Z')
 
 describe('nearbyTeeTimes', () => {
+  // 8:00 AM to 4:05 PM every 10 minutes: the last slot is 4:00 PM.
+  const club = { firstTeeMinutes: 480, lastTeeMinutes: 965, teeIntervalMinutes: 10 }
+
   it('starts at the picked time and offers the next slots', () => {
-    expect(nearbyTeeTimes('2027-03-05T15:30:00.000Z', NOW, NY)).toEqual([
+    expect(nearbyTeeTimes('2027-03-05T15:30:00.000Z', NOW, NY, club)).toEqual([
       '2027-03-05T15:30:00.000Z',
+      '2027-03-05T15:40:00.000Z',
+      '2027-03-05T15:50:00.000Z',
       '2027-03-05T16:00:00.000Z',
-      '2027-03-05T16:30:00.000Z',
-      '2027-03-05T17:00:00.000Z',
     ])
   })
 
   it('fills in with earlier slots at the end of the day', () => {
-    // 4:30 PM; the last tee time is 5:00 PM.
-    expect(nearbyTeeTimes('2027-03-06T21:30:00.000Z', NOW, NY)).toEqual([
+    // 3:50 PM.
+    expect(nearbyTeeTimes('2027-03-06T20:50:00.000Z', NOW, NY, club)).toEqual([
       '2027-03-06T20:30:00.000Z',
+      '2027-03-06T20:40:00.000Z',
+      '2027-03-06T20:50:00.000Z',
       '2027-03-06T21:00:00.000Z',
-      '2027-03-06T21:30:00.000Z',
-      '2027-03-06T22:00:00.000Z',
     ])
   })
 
   it('never offers a slot that has passed', () => {
-    // 4:30 PM today, with 10:05 AM now: earlier slots after 10:05 are fine.
-    const times = nearbyTeeTimes('2027-03-05T15:30:00.000Z', NOW, NY, 20)
-    expect(times.every((t) => new Date(t) > NOW)).toBe(true)
-    expect(times[0]).toBe('2027-03-05T15:30:00.000Z')
+    const times = nearbyTeeTimes('2027-03-05T15:30:00.000Z', NOW, NY, club, 100)
+    // 10:05 AM now.
+    expect(times[0]).toBe('2027-03-05T15:10:00.000Z')
   })
 
-  it('keeps a picked time that is off the grid', () => {
-    expect(nearbyTeeTimes('2027-03-06T15:10:00.000Z', NOW, NY, 2)).toEqual([
-      '2027-03-06T15:10:00.000Z',
+  it('leaves out a passed time the club does not offer', () => {
+    expect(nearbyTeeTimes('2027-03-06T15:15:00.000Z', NOW, NY, club, 2)).toEqual([
+      '2027-03-06T15:20:00.000Z',
       '2027-03-06T15:30:00.000Z',
     ])
   })
 
   it('is empty for a bad time', () => {
-    expect(nearbyTeeTimes('nope', NOW, NY)).toEqual([])
+    expect(nearbyTeeTimes('nope', NOW, NY, club)).toEqual([])
   })
 })
 
@@ -87,6 +91,7 @@ describe('bookingErrorMessage', () => {
     [409, 'caddie_daily_loop_cap', 'daily loop limit'],
     [422, 'caddie_not_on_roster', 'roster'],
     [422, 'tee_time_in_past', 'That tee time has passed'],
+    [422, 'tee_time_not_offered', 'no longer offered. Pick another time'],
     [422, 'cannot_book_self', 'yourself'],
     [403, 'membership_required', 'approved membership'],
     [400, 'validation_failed', 'isn’t valid'],

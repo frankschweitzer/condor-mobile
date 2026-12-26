@@ -114,7 +114,7 @@ export function useApplyToClub() {
   })
 }
 
-/** Public club info; the Availability screen needs defaultRoundMinutes. */
+/** Public club info; the Availability screen needs its round length and tee times. */
 export function useClub(clubId: string | undefined) {
   return useQuery({
     queryKey: caddieKeys.club(clubId ?? 'none'),
