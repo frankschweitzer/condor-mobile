@@ -1,6 +1,7 @@
 // Caddie Availability, "Your week" (Figma 15:126). Pick a day, then tap the
 // start times you'll take, Whole day or Clear, then Save. Times are the club's
-// local times. See src/lib/caddie/slots.ts for how picks become windows.
+// local times, every half hour across its tee times. See src/lib/caddie/slots.ts
+// for how picks become windows.
 //
 // Hidden for the MVP: the Figma intro's "For today, use Open to bookings on
 // Home" (on-duty instant booking, API-CAD-1).
@@ -23,15 +24,16 @@ import {
   useMyWindows,
 } from '@/lib/caddie/queries'
 import {
-  ALL_SLOTS,
-  FALLBACK_ROUND_MINUTES,
+  type EditableWindow,
   NOON,
-  type Span,
+  type Step,
   type WindowOp,
-  coveredSlots,
+  coveredSteps,
+  daySteps,
+  isPastStep,
   planDay,
-  spanOnDate,
   startsOn,
+  toSpan,
 } from '@/lib/caddie/slots'
 import {
   type LocalDate,
@@ -43,8 +45,8 @@ import {
   weekdayShort,
   zonedDate,
   zonedInstant,
-  zonedMinutes,
 } from '@/lib/caddie/zoned'
+import type { TeeSettings } from '@/lib/tee-times'
 import { colors, fonts, spacing, type } from '@/theme'
 import { BackLink, Button, StateView, screenStyles } from './ui'
 
@@ -133,7 +135,7 @@ function ClubWeek({
   const occurrences = useMyOccurrences(club.clubId, from, to)
   const save = useApplyWindowOps()
 
-  const round = clubInfo.data?.defaultRoundMinutes ?? FALLBACK_ROUND_MINUTES
+  const round = clubInfo.data?.defaultRoundMinutes ?? 0
   const loading = clubInfo.isPending || windows.isPending || occurrences.isPending
   const failed = clubInfo.isError || windows.isError || occurrences.isError
 
@@ -141,19 +143,22 @@ function ClubWeek({
     describeDay({
       date,
       tz,
-      round,
+      club: clubInfo.data,
       now,
-      today,
       occurrences: occurrences.data ?? [],
       windows: windows.data ?? [],
     })
 
   const current = dayState(selected)
   const key = dateKey(selected)
-  const picked = new Set(drafts[key] ?? current.saved)
-  const dirtyKeys = Object.keys(drafts).filter(
-    (k) => !sameSet(drafts[k]!, dayState(parseKey(k)).saved),
-  )
+  // Only steps still shown: the club may change its tee times under a draft.
+  const pickedOn = (k: string, state: DayState) =>
+    drafts[k]?.filter((t) => state.steps.some((s) => s.minutes === t)) ?? state.saved
+  const picked = new Set(pickedOn(key, current))
+  const dirtyKeys = Object.keys(drafts).filter((k) => {
+    const state = dayState(parseKey(k))
+    return !sameSet(pickedOn(k, state), state.saved)
+  })
   const dirty = dirtyKeys.length > 0
 
   const setPicked = (next: Set<number>) =>
@@ -168,15 +173,14 @@ function ClubWeek({
 
   const onSave = () => {
     const ops: WindowOp[] = dirtyKeys.flatMap((k) => {
-      const date = parseKey(k)
-      const s = dayState(date)
+      const s = dayState(parseKey(k))
       return planDay({
-        date,
-        timeZone: tz,
+        steps: s.steps,
         roundMinutes: round,
         // Recurring windows already cover locked times; past times can't be booked.
-        picked: drafts[k]!.filter((t) => !s.locked.has(t) && !s.past.has(t)),
+        picked: pickedOn(k, s).filter((t) => !s.locked.has(t) && !s.past.has(t)),
         existing: s.editable,
+        now,
       })
     })
     save.mutate({ clubId: club.clubId, ops }, { onSuccess: () => setDrafts({}) })
@@ -189,8 +193,9 @@ function ClubWeek({
     setSelected(next === 0 ? today : start)
   }
 
-  const morning = ALL_SLOTS.filter((t) => t < NOON)
-  const afternoon = ALL_SLOTS.filter((t) => t >= NOON)
+  const times = current.steps.map((s) => s.minutes)
+  const morning = times.filter((t) => t < NOON)
+  const afternoon = times.filter((t) => t >= NOON)
   const openCount = [...picked].filter((t) => !current.past.has(t)).length
 
   return (
@@ -280,7 +285,7 @@ function ClubWeek({
               variant="outline"
               compact
               onPress={() =>
-                setPicked(new Set(ALL_SLOTS.filter((t) => !current.past.has(t) || picked.has(t))))
+                setPicked(new Set(times.filter((t) => !current.past.has(t) || picked.has(t))))
               }
             />
             <Button
@@ -314,8 +319,9 @@ function ClubWeek({
             </Text>
           ) : null}
           <Text style={styles.note}>
-            Times are local to {club.club.name}. A tee time is open when you’re free for the whole
-            round ({Math.round((round / 60) * 10) / 10} hours).
+            Times are local to {club.club.name}. Each one covers every tee time in its half hour. A
+            tee time is open when you’re free for the whole round (
+            {Math.round((round / 60) * 10) / 10} hours).
           </Text>
         </>
       )}
@@ -359,41 +365,37 @@ function ClubWeek({
 }
 
 type DayState = {
-  /** Start times the saved windows make bookable. */
+  /** The steps shown. */
+  steps: Step[]
+  /** Steps the saved windows make bookable. */
   saved: number[]
-  /** Start times covered by recurring windows alone (not editable here). */
+  /** Steps covered by recurring windows alone (not editable here). */
   locked: Set<number>
-  /** Start times already gone (today only). */
+  /** Steps whose tee times are all gone (today only). */
   past: Set<number>
   /** One-off windows on this day that the editor may change or delete. */
-  editable: { id: string; startAt: string; endAt: string }[]
+  editable: EditableWindow[]
 }
 
 export function describeDay(opts: {
   date: LocalDate
   tz: string
-  round: number
+  /** Undefined until it has loaded: no steps yet. */
+  club: (TeeSettings & { defaultRoundMinutes: number }) | undefined
   now: Date
-  today: LocalDate
   occurrences: Occurrence[]
   windows: AvailabilityWindow[]
 }): DayState {
-  const { date, tz, round, now, today } = opts
+  const { date, tz, club, now } = opts
+  const steps = club ? daySteps(date, tz, club) : []
+  const round = club?.defaultRoundMinutes ?? 0
   const recurring = new Set(opts.windows.filter((w) => w.recurrenceRule).map((w) => w.id))
-  const all: Span[] = []
-  const repeating: Span[] = []
-  for (const o of opts.occurrences) {
-    const span = spanOnDate(o, date, tz)
-    if (!span) continue
-    all.push(span)
-    if (recurring.has(o.availabilityId)) repeating.push(span)
-  }
-  const isToday = dateKey(date) === dateKey(today)
-  const nowMinutes = zonedMinutes(now, tz)
+  const repeating = opts.occurrences.filter((o) => recurring.has(o.availabilityId))
   return {
-    saved: coveredSlots(all, round),
-    locked: new Set(coveredSlots(repeating, round)),
-    past: new Set(isToday ? ALL_SLOTS.filter((t) => t <= nowMinutes) : []),
+    steps,
+    saved: coveredSteps(opts.occurrences.map(toSpan), steps, round),
+    locked: new Set(coveredSteps(repeating.map(toSpan), steps, round)),
+    past: new Set(steps.filter((s) => isPastStep(s, now)).map((s) => s.minutes)),
     editable: opts.windows
       .filter(
         (w) =>
@@ -418,6 +420,8 @@ function SlotSection({
   state: DayState
   onToggle: (slot: number) => void
 }) {
+  // A club may only have tee times on one side of noon.
+  if (slots.length === 0) return null
   return (
     <View style={styles.section}>
       <Text style={styles.sectionLabel}>{title.toUpperCase()}</Text>

@@ -75,6 +75,9 @@ const club = {
   logoUrl: null,
   caddieResponseWindowMinutes: 30,
   defaultRoundMinutes: 270,
+  firstTeeMinutes: 480,
+  lastTeeMinutes: 960,
+  teeIntervalMinutes: 10,
 }
 
 const caddie = {
@@ -220,11 +223,11 @@ describe('caddies list', () => {
     expect(screen.getByText('340')).toBeTruthy()
     expect(screen.getByText('4.9')).toBeTruthy()
     expect(screen.getByText('6 seasons caddying')).toBeTruthy()
-    // 10:30 AM in New York is 15:30 UTC.
+    // 10:10 AM in New York is 15:10 UTC.
     expect(api.GET).toHaveBeenCalledWith('/clubs/{id}/caddies/available', {
       params: {
         path: { id: CLUB },
-        query: { tee_time: '2027-03-05T15:30:00.000Z', limit: 20, offset: 0 },
+        query: { tee_time: '2027-03-05T15:10:00.000Z', limit: 20, offset: 0 },
       },
     })
     // Hidden for the MVP.
@@ -253,16 +256,32 @@ describe('caddies list', () => {
     await screen.findByText('Eleanor Whitfield')
 
     await fireEvent.press(screen.getByRole('button', { name: 'SAT 6' }))
-    await fireEvent.press(await screen.findByRole('button', { name: 'Tee time 8:00 AM' }))
+    // 49 times a day: only the picked hour's are listed.
+    expect(await screen.findByRole('button', { name: 'Tee time 8:00 AM' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Tee time/ })).toHaveLength(6)
+    await fireEvent.press(screen.getByRole('button', { name: '1 PM tee times' }))
+    await fireEvent.press(await screen.findByRole('button', { name: 'Tee time 1:20 PM' }))
 
     await waitFor(() =>
       expect(api.GET).toHaveBeenCalledWith('/clubs/{id}/caddies/available', {
         params: {
           path: { id: CLUB },
-          query: { tee_time: '2027-03-06T13:00:00.000Z', limit: 20, offset: 0 },
+          query: { tee_time: '2027-03-06T18:20:00.000Z', limit: 20, offset: 0 },
         },
       }),
     )
+  })
+
+  it('lists a short day’s times in one row', async () => {
+    serve({
+      ...routes(),
+      '/clubs/{id}': () => apiResult(200, { ...club, teeIntervalMinutes: 60 }),
+    })
+    await renderCaddies()
+    await fireEvent.press(await screen.findByRole('button', { name: 'SAT 6' }))
+    expect(await screen.findByRole('button', { name: 'Tee time 8:00 AM' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Tee time/ })).toHaveLength(9)
+    expect(screen.queryByRole('button', { name: /AM tee times$/ })).toBeNull()
   })
 
   it('shows an empty state when nobody is free', async () => {
@@ -300,7 +319,7 @@ describe('caddies list', () => {
     expect(router.getSearchParams()).toEqual({
       caddieId: CADDIE,
       clubId: CLUB,
-      teeTime: '2027-03-05T15:30:00.000Z',
+      teeTime: '2027-03-05T15:10:00.000Z',
     })
   })
 })

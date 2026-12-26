@@ -15,6 +15,7 @@ import {
   buildNotes,
   cachedRateCents,
   firstName,
+  isTeeTimeNotOffered,
   MAX_PLAYERS,
   NOTE_CHIPS,
   nearbyTeeTimes,
@@ -22,6 +23,7 @@ import {
   useCreateBooking,
 } from '@/lib/book-caddie'
 import { errorMessage, formatRate, useCaddie, useClub } from '@/lib/member-caddies'
+import type { TeeSettings } from '@/lib/tee-times'
 import { colors, fonts, radius, spacing } from '@/theme'
 
 type Props = { caddieId: string; clubId: string; teeTime: string }
@@ -49,7 +51,8 @@ export function BookSheet({ caddieId, clubId, teeTime }: Props) {
       </Frame>
     )
   }
-  if (caddie.isError || club.isError) {
+  // A failed refetch keeps the club already loaded, and the form with it.
+  if (!caddie.data || !club.data) {
     const err = caddie.isError ? caddie.error : club.error
     return (
       <Frame onClose={close}>
@@ -76,6 +79,7 @@ export function BookSheet({ caddieId, clubId, teeTime }: Props) {
       clubId={clubId}
       clubName={club.data.name}
       timeZone={club.data.timezone}
+      settings={club.data}
       teeTime={teeTime}
       onClose={close}
     />
@@ -88,6 +92,7 @@ type FormProps = {
   clubId: string
   clubName: string
   timeZone: string
+  settings: TeeSettings
   teeTime: string
   onClose: () => void
 }
@@ -98,14 +103,19 @@ function BookForm({
   clubId,
   clubName,
   timeZone,
+  settings,
   teeTime,
   onClose,
 }: FormProps) {
   const queryClient = useQueryClient()
   const [now] = useState(() => new Date())
-  const choices = useMemo(() => nearbyTeeTimes(teeTime, now, timeZone), [teeTime, now, timeZone])
-  const [picked, setPicked] = useState(teeTime)
-  const selected = choices.includes(picked) ? picked : (choices[0] ?? teeTime)
+  const choices = useMemo(
+    () => nearbyTeeTimes(teeTime, now, timeZone, settings),
+    [teeTime, now, timeZone, settings],
+  )
+  const [picked, setPicked] = useState<string | null>(teeTime)
+  // Null until the golfer picks, when the club doesn't offer the time passed in.
+  const selected = choices.find((c) => c === picked) ?? null
   const [players, setPlayers] = useState(1)
   const [chips, setChips] = useState<string[]>([])
   const [text, setText] = useState('')
@@ -118,12 +128,22 @@ function BookForm({
   const toggleChip = (chip: string) =>
     setChips((list) => (list.includes(chip) ? list.filter((c) => c !== chip) : [...list, chip]))
 
+  const pick = (iso: string) => {
+    setPicked(iso)
+    // The message was about the time picked before.
+    if (create.isError) create.reset()
+  }
+
   const submit = () => {
+    if (!selected) return
     create.mutate(
       { clubId, caddieId, teeTime: selected, players, notes: buildNotes(chips, text) },
       {
         onSuccess: (booking) =>
           router.replace({ pathname: '/member/caddies/booked', params: { id: booking.id } }),
+        onError: (err) => {
+          if (isTeeTimeNotOffered(err)) setPicked(null)
+        },
       },
     )
   }
@@ -144,10 +164,19 @@ function BookForm({
             time={formatTeeTime(iso, timeZone)}
             day={formatShortDay(iso, timeZone)}
             selected={iso === selected}
-            onPress={() => setPicked(iso)}
+            onPress={() => pick(iso)}
           />
         ))}
       </View>
+      {choices.length === 0 ? (
+        <Text style={styles.subtitle}>
+          No tee times left that day. Go back and pick another day.
+        </Text>
+      ) : selected === null && !create.isError ? (
+        <Text style={styles.subtitle}>
+          The club doesn’t offer the time you picked. Pick another one.
+        </Text>
+      ) : null}
 
       <Eyebrow>PLAYERS</Eyebrow>
       <View style={styles.row}>
@@ -194,7 +223,12 @@ function BookForm({
       ) : null}
 
       <View style={styles.row}>
-        <Button label="Confirm booking" onPress={submit} busy={create.isPending} />
+        <Button
+          label="Confirm booking"
+          onPress={submit}
+          busy={create.isPending}
+          disabled={!selected}
+        />
       </View>
     </Frame>
   )

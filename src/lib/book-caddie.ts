@@ -10,8 +10,8 @@ import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-q
 import { api, type components } from '@/api'
 import { ApiError } from '@/api/errors'
 import { memberBookingsKey } from '@/components/member-rounds/bookings'
-import type { AvailableCaddiesPage } from './member-caddies'
-import { localDate, localMinutes, teeSlots, zonedInstant } from './tee-times'
+import { type AvailableCaddiesPage, memberCaddiesKeys } from './member-caddies'
+import { localDate, type TeeSettings, teeSlots } from './tee-times'
 
 export type CreatedBooking = components['schemas']['Booking']
 
@@ -35,23 +35,25 @@ export const NOTE_CHIPS = [
 ] as const
 
 /**
- * Up to `count` tee times (ISO instants) on the same club-local day: the one
- * passed in first, then the slots after it, then earlier ones if the day runs
- * out. Past slots are left out. The passed time is always kept, even off the
- * half-hour grid.
+ * Up to `count` of the club's tee times (ISO instants) on the same club-local
+ * day: the one passed in first, then the slots after it, then earlier ones if
+ * the day runs out. Past slots are left out, and so is the passed time when
+ * the club doesn't offer it (POST /bookings would refuse it).
  */
-export function nearbyTeeTimes(teeTime: string, now: Date, timeZone: string, count = 4): string[] {
+export function nearbyTeeTimes(
+  teeTime: string,
+  now: Date,
+  timeZone: string,
+  settings: TeeSettings,
+  count = 4,
+): string[] {
   const picked = new Date(teeTime)
   if (Number.isNaN(picked.getTime())) return []
-  const date = localDate(picked, timeZone)
-  const pickedMinutes = localMinutes(picked, timeZone)
-  const slots = teeSlots(date, now, timeZone).filter((s) => s.minutes !== pickedMinutes)
-  const later = slots.filter((s) => s.minutes > pickedMinutes)
-  const earlier = slots.filter((s) => s.minutes < pickedMinutes).reverse()
-  const others = [...later, ...earlier]
-    .slice(0, count - 1)
-    .map((s) => zonedInstant(date, s.minutes, timeZone).getTime())
-  return [picked.getTime(), ...others].sort((a, b) => a - b).map((t) => new Date(t).toISOString())
+  const pickedIso = picked.toISOString()
+  const times = teeSlots(localDate(picked, timeZone), now, timeZone, settings).map((s) => s.teeTime)
+  const from = times.filter((t) => t >= pickedIso)
+  const earlier = times.filter((t) => t < pickedIso).reverse()
+  return [...from, ...earlier].slice(0, count).sort()
 }
 
 /** The chips picked plus the free text, as one note; null when empty. */
@@ -88,7 +90,8 @@ export function cachedRateCents(
 
 /**
  * POST /bookings. On success, refreshes My rounds and the available-caddies
- * lists (the caddie is no longer free at that time).
+ * lists (the caddie is no longer free at that time). When the club no longer
+ * offers the tee time, refetches the club, whose tee times must have changed.
  */
 export function useCreateBooking() {
   const queryClient = useQueryClient()
@@ -103,7 +106,17 @@ export function useCreateBooking() {
         queryClient.invalidateQueries({ queryKey: memberBookingsKey }),
         queryClient.invalidateQueries({ queryKey: ['available-caddies'] }),
       ]),
+    // Returned, so the button stays busy until the new tee times are in.
+    onError: (err, input) =>
+      isTeeTimeNotOffered(err)
+        ? queryClient.invalidateQueries({ queryKey: memberCaddiesKeys.club(input.clubId) })
+        : undefined,
   })
+}
+
+/** 422: the tee time isn't one of the club's slots (any more). */
+export function isTeeTimeNotOffered(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'tee_time_not_offered'
 }
 
 /**
@@ -126,6 +139,8 @@ export function bookingErrorMessage(err: unknown, caddieName: string): string {
         return `${name} isn’t on this club’s roster anymore.`
       case 'tee_time_in_past':
         return 'That tee time has passed. Pick a later one.'
+      case 'tee_time_not_offered':
+        return 'The club’s tee times have changed and that one is no longer offered. Pick another time.'
       case 'cannot_book_self':
         return 'You can’t book yourself as a caddie.'
       case 'membership_required':

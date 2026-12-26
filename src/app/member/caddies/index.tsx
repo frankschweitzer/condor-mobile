@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { CaddieCard } from '@/components/caddies/caddie-card'
 import { JoinClub } from '@/components/caddies/join-club'
+import { TeeTimePicker } from '@/components/caddies/tee-time-picker'
 import { AppHeader, Chip, Eyebrow, LoadMore, Loading, Message } from '@/components/caddies/ui'
 import { useMe } from '@/lib/me'
 import {
@@ -22,7 +23,7 @@ import {
   useMyMemberships,
   useToggleFavorite,
 } from '@/lib/member-caddies'
-import { dayOptions, teeSlots, zonedInstant } from '@/lib/tee-times'
+import { dayOptions, teeSlots } from '@/lib/tee-times'
 import { colors, fonts, spacing } from '@/theme'
 
 export default function CaddiesScreen() {
@@ -112,21 +113,24 @@ function CaddiesList({ name, memberships, homeClubId }: ListProps) {
   const days = useMemo(() => (timeZone ? dayOptions(now, timeZone) : []), [now, timeZone])
   const [pickedDate, setDate] = useState<string | null>(null)
   // Late in the day, today has no tee times left: start on tomorrow.
-  const firstDay =
-    days[0] && timeZone && teeSlots(days[0].date, now, timeZone).length === 0 ? days[1] : days[0]
+  const firstDay = useMemo(
+    () =>
+      days[0] &&
+      club.data &&
+      teeSlots(days[0].date, now, club.data.timezone, club.data).length === 0
+        ? days[1]
+        : days[0],
+    [days, now, club.data],
+  )
   const date = days.find((d) => d.date === pickedDate)?.date ?? firstDay?.date
 
   const slots = useMemo(
-    () => (date && timeZone ? teeSlots(date, now, timeZone) : []),
-    [date, now, timeZone],
+    () => (date && club.data ? teeSlots(date, now, club.data.timezone, club.data) : []),
+    [date, now, club.data],
   )
   const [pickedMinutes, setMinutes] = useState<number | null>(null)
-  const minutes = slots.find((s) => s.minutes === pickedMinutes)?.minutes ?? slots[0]?.minutes
-
-  const teeTime =
-    date && timeZone && minutes !== undefined
-      ? zonedInstant(date, minutes, timeZone).toISOString()
-      : undefined
+  const slot = slots.find((s) => s.minutes === pickedMinutes) ?? slots[0]
+  const teeTime = slot?.teeTime
 
   const caddies = useAvailableCaddies(clubId, teeTime)
   const toggleFavorite = useToggleFavorite()
@@ -191,23 +195,7 @@ function CaddiesList({ name, memberships, homeClubId }: ListProps) {
         </ScrollView>
       ) : null}
 
-      {slots.length ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.row}
-        >
-          {slots.map((s) => (
-            <Chip
-              key={s.minutes}
-              label={s.label}
-              selected={s.minutes === minutes}
-              onPress={() => setMinutes(s.minutes)}
-              accessibilityLabel={`Tee time ${s.label}`}
-            />
-          ))}
-        </ScrollView>
-      ) : null}
+      {slot ? <TeeTimePicker slots={slots} selected={slot} onPick={setMinutes} /> : null}
 
       <Eyebrow>BOOK UP TO AN HOUR BEFORE YOUR TEE TIME</Eyebrow>
     </View>

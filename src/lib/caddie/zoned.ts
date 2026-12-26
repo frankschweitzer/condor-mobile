@@ -51,20 +51,30 @@ function offsetMs(at: Date, timeZone: string) {
 }
 
 /**
- * The instant at `minutes` past midnight on `date` in `timeZone`. A time in a
- * spring-forward gap moves forward by the gap, like condor-api's RRULE rules.
+ * The instant at `minutes` past midnight on `date` in `timeZone`, by
+ * condor-api's rules: a time that happens twice (fall back) is the earlier one,
+ * and a time that never happens (spring forward) moves forward by the gap, with
+ * `exists` false.
  */
-export function zonedInstant(date: LocalDate, minutes: number, timeZone: string): Date {
+export function resolveWallTime(
+  date: LocalDate,
+  minutes: number,
+  timeZone: string,
+): { at: Date; exists: boolean } {
   const wall = Date.UTC(date.year, date.month - 1, date.day) + minutes * 60_000
-  const first = offsetMs(new Date(wall), timeZone)
-  const second = offsetMs(new Date(wall - first), timeZone)
-  // An instant whose own offset maps it back to this wall-clock time.
-  const fits = [wall - first, wall - second]
+  // The offsets on either side of any change near this time.
+  const before = offsetMs(new Date(wall - DAY_MS), timeZone)
+  const after = offsetMs(new Date(wall + DAY_MS), timeZone)
+  if (before === after) return { at: new Date(wall - before), exists: true }
+  const fits = [wall - before, wall - after]
     .filter((t) => offsetMs(new Date(t), timeZone) === wall - t)
     .sort((a, b) => a - b)
-  // Ambiguous (fall back): the earlier one. None (spring forward): the offset
-  // from before the gap, 12 hours earlier.
-  return new Date(fits[0] ?? wall - offsetMs(new Date(wall - first - 12 * 3_600_000), timeZone))
+  return { at: new Date(fits[0] ?? wall - before), exists: fits.length > 0 }
+}
+
+/** resolveWallTime's instant alone. */
+export function zonedInstant(date: LocalDate, minutes: number, timeZone: string): Date {
+  return resolveWallTime(date, minutes, timeZone).at
 }
 
 /** The calendar date of an instant in a timezone. */

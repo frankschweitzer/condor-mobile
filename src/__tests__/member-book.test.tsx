@@ -38,6 +38,9 @@ const club = {
   logoUrl: null,
   caddieResponseWindowMinutes: 30,
   defaultRoundMinutes: 270,
+  firstTeeMinutes: 480,
+  lastTeeMinutes: 960,
+  teeIntervalMinutes: 10,
 }
 
 const publicCaddie = {
@@ -160,7 +163,7 @@ describe('Book sheet', () => {
     expect(
       screen.getByText('Bethesda Country Club · $95 per round, paid to Eleanor directly'),
     ).toBeTruthy()
-    for (const time of ['10:30 AM', '11:00 AM', '11:30 AM', '12:00 PM']) {
+    for (const time of ['10:30 AM', '10:40 AM', '10:50 AM', '11:00 AM']) {
       expect(screen.getByRole('button', { name: `Tee time ${time}, Fri, Mar 5` })).toBeTruthy()
     }
     expect(
@@ -229,6 +232,79 @@ describe('Book sheet', () => {
 
     expect(await screen.findByText(message)).toBeTruthy()
     expect(router.getPathname()).toBe('/member/caddies/book')
+  })
+})
+
+describe('when the club has changed its tee times', () => {
+  const tile = (time: string) =>
+    screen.queryByRole('button', { name: `Tee time ${time}, Fri, Mar 5` })
+  const confirm = () => screen.getByRole('button', { name: 'Confirm booking' })
+
+  it('refetches the club and asks for another time on tee_time_not_offered', async () => {
+    let current = club
+    serve({ ...baseRoutes(), '/clubs/{id}': () => apiResult(200, current) })
+    const settings = { firstTeeMinutes: 485, lastTeeMinutes: 960, teeIntervalMinutes: 15 }
+    jest.mocked(api.POST).mockImplementationOnce((() => {
+      current = { ...club, ...settings }
+      return apiResult(422, {
+        error: {
+          code: 'tee_time_not_offered',
+          message: 'The club does not offer that tee time',
+          details: { timezone: club.timezone, ...settings },
+        },
+      })
+    }) as never)
+
+    await renderBook()
+    await fireEvent.changeText(await screen.findByLabelText('Note for Eleanor'), 'Blue bag')
+    await fireEvent.press(confirm())
+
+    expect(await screen.findByText(/no longer offered. Pick another time/)).toBeTruthy()
+    // 8:05 every 15 minutes; nothing is picked for the golfer.
+    await waitFor(() => expect(tile('10:30 AM')).toBeNull())
+    expect(tile('10:35 AM')?.props.accessibilityState).toMatchObject({ selected: false })
+    expect(confirm().props.accessibilityState).toMatchObject({ disabled: true })
+
+    jest.mocked(api.POST).mockImplementation((() => apiResult(201, bookingView())) as never)
+    await fireEvent.press(tile('10:35 AM')!)
+    expect(screen.queryByText(/no longer offered/)).toBeNull()
+    await fireEvent.press(confirm())
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenLastCalledWith('/bookings', {
+        body: {
+          clubId: CLUB,
+          caddieId: CADDIE,
+          teeTime: '2027-03-05T15:35:00.000Z',
+          players: 1,
+          notes: 'Blue bag',
+        },
+      }),
+    )
+    expect(await screen.findByText('Eleanor is booked')).toBeTruthy()
+  })
+
+  it('keeps the form when the club can’t be refetched', async () => {
+    let up = true
+    serve({ ...baseRoutes(), '/clubs/{id}': () => (up ? apiResult(200, club) : apiResult(500)) })
+    jest.mocked(api.POST).mockImplementation((() => {
+      up = false
+      return apiResult(422, { error: { code: 'tee_time_not_offered', message: '' } })
+    }) as never)
+
+    await renderBook()
+    await fireEvent.press(await screen.findByRole('button', { name: 'Confirm booking' }))
+    expect(await screen.findByText(/no longer offered. Pick another time/)).toBeTruthy()
+    expect(confirm().props.accessibilityState).toMatchObject({ disabled: true })
+  })
+
+  it('says so when the day has no tee times left', async () => {
+    serve({
+      ...baseRoutes(),
+      '/clubs/{id}': () => apiResult(200, { ...club, lastTeeMinutes: 540 }),
+    })
+    await renderBook()
+    expect(await screen.findByText(/No tee times left that day/)).toBeTruthy()
+    expect(confirm().props.accessibilityState).toMatchObject({ disabled: true })
   })
 })
 
